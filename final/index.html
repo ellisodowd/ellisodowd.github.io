@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Final Project — Hockey Vision</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  .wide-figure .plate img, .wide-figure .plate video { width: 100%; max-height: none; object-fit: contain; display: block; }
+  .figs .plate video { width: 100%; display: block; }
+  .subsec .callout, .subsec .otable { margin-left: 0; }
+  .numbers { margin: 0; }
+  .tablewrap { overflow-x: auto; max-width: 1040px; }
+  .numbers td.win { color: var(--ink); font-weight: 600; }
+  .byline { font-size: 15px; color: var(--ink-soft); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-name">Ellis O'Dowd</span>
+    <span class="brand-course">CS 180 · Fall 2026</span>
+  </div>
+  <nav class="topnav">
+    <a href="../index.html">Projects</a>
+    <a href="https://github.com/ellisodowd">GitHub</a>
+  </nav>
+</header>
+
+<div class="page-head">
+  <a class="backlink" href="../index.html">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"></path><path d="M11 18l-6-6 6-6"></path></svg>
+    All projects
+  </a>
+  <div class="page-title">
+    <span class="page-kicker">Final Project</span>
+    <h1>Hockey Vision</h1>
+    <p>Tracking and identifying every player across the ice, from raw game film to a top-down map of who was where.</p>
+    <span class="byline">Ellis O'Dowd, Nikita Nashenko, Jessica Li</span>
+  </div>
+</div>
+
+<main>
+
+  <!-- ======================= 1 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">1</span>
+      <h2>The Goal</h2>
+    </div>
+    <p class="sec-intro">Cal Ice Hockey films its games with LiveBarn, a fixed fisheye panorama camera mounted above the rink. Coaches watch the film, but nothing in it is searchable: you can't ask how much ice time a player had, or where the defense was standing when a goal went in. We wanted a system that takes game film in and gives back a record of every player: who they are, which team they're on, and where they are on the ice in every frame. That record is what any analytics (ice time, shifts, team shape) gets built on.</p>
+    <p class="prose">The pipeline has four stages, and the rest of this page goes through them in order:</p>
+    <div class="prose"><ol class="steps">
+      <li><b>Detection:</b> find every player, goalie and referee in a frame (fine-tuned YOLO26).</li>
+      <li><b>Tracking:</b> link those boxes across frames so each player keeps one ID (ByteTrack).</li>
+      <li><b>Identification:</b> read jersey numbers and assign teams, so an ID becomes "Cal #21" (fine-tuned PARSeq OCR and an identity state machine).</li>
+      <li><b>Rink mapping:</b> project each player's feet from the warped camera image onto a flat rink diagram (lens model, homography and a smooth correction warp).</li>
+    </ol></div>
+    <div class="subsec">
+      <figure class="wide-figure">
+        <div class="plate"><video src="./media/rink_map.mp4" poster="./media/rink_still.jpg" autoplay muted loop playsinline controls></video></div>
+        <figcaption><span class="fig-label">The full pipeline: Cal at GCU, 30 seconds</span><span class="fig-note">Top: the LiveBarn view with each tracked player's number. Bottom: the same players on a rink diagram, colored by team, with a short tail showing where they just skated.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ======================= 2 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">2</span>
+      <h2>Building a Dataset</h2>
+    </div>
+    <p class="sec-intro">No dataset exists for college club hockey filmed from a fisheye panorama, so we made our own. We sampled frames spread through each game and drew a box around every person on the ice, tagged with class (player, goalie or referee), team and jersey number. Fans, coaches and players sitting on the bench are deliberately left unboxed, since the model has to learn to ignore them.</p>
+
+    <div class="subsec">
+      <h3>2.1 &nbsp;A Labeling Tool</h3>
+      <p class="sub-intro">Drawing 15+ boxes per frame by hand doesn't scale, so I built a labeling tool where nobody starts from a blank frame. Each frame gets three passes:</p>
+      <ol class="steps">
+        <li>The current detector pre-labels the frame with boxes.</li>
+        <li>Optionally, an AI agent connected over MCP does a second pass, filling in teams and numbers. Its suggestions are marked "(AI)" and can't be marked done on their own.</li>
+        <li>A person reviews every box, fixes what's wrong and marks the frame done.</li>
+      </ol>
+      <p class="sub-intro">Every model we trained made the next round of labeling faster, because its pre-labels needed fewer fixes. The tool also runs entirely in the browser (the detector runs client-side with ONNX Runtime Web), so outside volunteers could label without installing anything. They labeled about 40% of the final dataset. For jersey numbers, a number labeled on one frame is carried along that player's track for ±2 seconds, saving a crop every 0.5 seconds, which multiplies the OCR training data from every labeled box.</p>
+      <figure class="wide-figure">
+        <div class="plate"><img src="./media/labeled_frame.jpg" alt="A labeled training frame from the GCU game"></div>
+        <figcaption><span class="fig-label">A finished training frame</span><span class="fig-note">Blue: players, black: referees, green: goalies. Numbers are only filled in where they're actually readable; most players are marked "unknown" in any single frame.</span></figcaption>
+      </figure>
+    </div>
+
+    <div class="subsec">
+      <h3>2.2 &nbsp;The Final Dataset</h3>
+      <p class="sub-intro">The final dataset covers 7 games across three kinds of footage: LiveBarn panoramas, a TV-style broadcast with a moving camera, and an iPhone recording shot in HDR. The iPhone video had to be tone-mapped to standard range first, since browsers display HDR video washed out and too bright.</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th></th><th>Frames</th><th>Boxes</th><th>Player</th><th>Goalie</th><th>Referee</th></tr></thead>
+        <tbody>
+          <tr><td>Train</td><td>864</td><td>9,972</td><td>6,768</td><td>993</td><td>2,211</td></tr>
+          <tr><td>Validation</td><td>153</td><td>1,762</td><td>1,181</td><td>175</td><td>406</td></tr>
+          <tr><td><b>Total</b></td><td><b>1,017</b></td><td><b>11,734</b></td><td><b>7,949</b></td><td><b>1,168</b></td><td><b>2,617</b></td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- ======================= 3 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">3</span>
+      <h2>Detection</h2>
+    </div>
+    <p class="sec-intro">The detector is YOLO26s, an open-source model from Ultralytics, pretrained on COCO. Out of the box it only knows "person", so it can't tell a referee from a player, and it happily boxes fans and people on the bench. We fine-tuned it at 1280 px (the panorama's far-side players are only a few pixels tall) with a new head for three classes: player, goalie and referee. Training ran on Colab GPUs, about 35 minutes per run on an L4.</p>
+
+    <div class="subsec">
+      <h3>3.1 &nbsp;Reading the Metrics</h3>
+      <p class="sub-intro"><b>mAP50</b> counts a predicted box as correct if it overlaps the hand-drawn box by at least 50%. It answers "did we find the player?" <b>mAP50-95</b> averages that score over stricter and stricter overlap cutoffs (50%, 55%, … 95%), so it answers "is the box tight?" Both run from 0 to 1, and mAP50-95 is always the lower of the two.</p>
+    </div>
+
+    <div class="subsec">
+      <h3>3.2 &nbsp;Stock vs. Fine-tuned</h3>
+      <p class="sub-intro">To compare against the stock model fairly, we scored only "is this a person" (ignoring class), on 388 frames from games that v2 had never seen.</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>Model (person boxes only)</th><th>Precision</th><th>Recall</th><th>mAP50</th><th>mAP50-95</th></tr></thead>
+        <tbody>
+          <tr><td>Stock YOLO26s (COCO "person")</td><td>0.484</td><td>0.679</td><td>0.527</td><td>0.425</td></tr>
+          <tr><td>Fine-tuned v2</td><td class="win">0.872</td><td class="win">0.863</td><td class="win">0.921</td><td class="win">0.845</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub-intro">The stock model's precision is the giveaway: half of its boxes are people who aren't playing.</p>
+    </div>
+
+    <div class="subsec">
+      <h3>3.3 &nbsp;Three Versions</h3>
+      <p class="sub-intro">Each version added more labeled games. These are each model's own validation scores, so they show the trend, but they aren't a strict comparison: each validation set comes from the games that model trained on.</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>Model</th><th>Training data</th><th>Epochs</th><th>Precision</th><th>Recall</th><th>mAP50</th><th>mAP50-95</th></tr></thead>
+        <tbody>
+          <tr><td>v1</td><td>1 LiveBarn game</td><td>100</td><td>0.908</td><td>0.838</td><td>0.886</td><td>0.650</td></tr>
+          <tr><td>v2</td><td>2 LiveBarn games</td><td>80</td><td>0.947</td><td>0.888</td><td>0.940</td><td>0.682</td></tr>
+          <tr><td>v3</td><td>7 games, 1,017 frames</td><td>80</td><td>0.946</td><td class="win">0.926</td><td class="win">0.954</td><td class="win">0.735</td></tr>
+        </tbody>
+      </table></div>
+      <figure class="wide-figure">
+        <div class="plate"><img src="./media/v2_curves.png" alt="Training curves for detector v2"></div>
+        <figcaption><span class="fig-label">Training curves (v2)</span><span class="fig-note">mAP50-95 levels off around epoch 55 to 65 and validation box loss bottoms out near the same point, which is why later runs dropped from 100 epochs to 80.</span></figcaption>
+      </figure>
+    </div>
+
+    <div class="subsec">
+      <h3>3.4 &nbsp;Held-out Games</h3>
+      <p class="sub-intro">The fair test is on games a model never trained on. For this, we trained a separate copy of v3 with three test games held out, and compared it with v2, which had seen none of them.</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>Test game (footage)</th><th>v2 mAP50</th><th>v3 mAP50</th><th>v2 mAP50-95</th><th>v3 mAP50-95</th></tr></thead>
+        <tbody>
+          <tr><td>SJSU (LiveBarn)</td><td>0.698</td><td class="win">0.917</td><td>0.628</td><td class="win">0.752</td></tr>
+          <tr><td>WSU (iPhone, HDR)</td><td>0.575</td><td class="win">0.930</td><td>0.528</td><td class="win">0.714</td></tr>
+          <tr><td>GCU (LiveBarn)</td><td>0.834</td><td class="win">0.883</td><td class="win">0.773</td><td>0.703</td></tr>
+        </tbody>
+      </table></div>
+      <div class="callout">
+        <h4>How held-out are they?</h4>
+        <p>Only GCU is an opponent the model never saw. The SJSU test game was the second game of a series, and v3 trained on the first one, so it had seen those jerseys and that rink. For WSU, v3 trained on period 3 and was tested on period 1 of the same game, which flatters it. GCU's drop in mAP50-95 means v3 found more players there but drew looser boxes. We traced that to how a new labeler drew GCU's boxes and fixed those labels before the final v3 training run.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= 4 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">4</span>
+      <h2>Tracking</h2>
+    </div>
+    <p class="sec-intro">The framework follows SoccerNet's game-state pipeline: a detector finds boxes in each frame, and a tracker links them over time. We used ByteTrack, which matches high-confidence boxes to existing tracks first, then gives low-confidence boxes a second chance to continue a track instead of throwing them away. That second chance matters in hockey, where players overlap in corners and along the boards all the time.</p>
+
+    <div class="subsec">
+      <h3>4.1 &nbsp;A Better Detector Means Better Tracks</h3>
+      <p class="sub-intro">There's no ground truth for tracks, so we measure stability instead: fewer track IDs and longer tracks for the same people means fewer identity breaks. On a 31-second LiveBarn clip:</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th></th><th>Stock COCO</th><th>v1</th><th>v2</th></tr></thead>
+        <tbody>
+          <tr><td>Track IDs</td><td>69</td><td>98</td><td class="win">44</td></tr>
+          <tr><td>Median track length</td><td>3.3 s</td><td>1.4 s</td><td class="win">5.7 s</td></tr>
+          <tr><td>Tracks lasting the whole clip</td><td>1</td><td>6</td><td class="win">9</td></tr>
+          <tr><td>Fragments under 1 s</td><td>10</td><td>45</td><td class="win">12</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub-intro">The stock model's low count is misleading: its long, steady tracks are fans and benches that never move, and it misses most far-side players. v1 found those players but kept losing them, as borderline boxes dropped in and out and flickered between player and referee. On a GCU clip where only the detector changed, going from v2 to v3 cut track IDs again, from 89 to 56.</p>
+      <div class="figs">
+        <figure><div class="plate"><video src="./media/livebarn_v1.mp4" autoplay muted loop playsinline controls></video></div><figcaption><span class="fig-label">Detector v1</span><span class="fig-note">Watch IDs flicker on the far side.</span></figcaption></figure>
+        <figure><div class="plate"><video src="./media/livebarn_track.mp4" autoplay muted loop playsinline controls></video></div><figcaption><span class="fig-label">Detector v3, every frame</span><span class="fig-note">The same clip, 54 tracks.</span></figcaption></figure>
+      </div>
+    </div>
+
+    <div class="subsec">
+      <h3>4.2 &nbsp;Broadcast Footage and a Moving Camera</h3>
+      <p class="sub-intro">Broadcast video pans to follow the puck, so a player standing still moves across the screen. ByteTrack's motion model assumes a fixed camera. We tested BoT-SORT, which estimates camera motion and cancels it out, plus its appearance-based Re-ID option, on the same 30 seconds of broadcast (v2 detector, every tracker given the same thresholds):</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>Tracker</th><th>Tracks</th><th>Median track length</th></tr></thead>
+        <tbody>
+          <tr><td>ByteTrack</td><td>208</td><td class="win">0.7 s</td></tr>
+          <tr><td>BoT-SORT, camera-motion compensation</td><td>184</td><td>0.5 s</td></tr>
+          <tr><td>BoT-SORT, no compensation</td><td>189</td><td>0.5 s</td></tr>
+          <tr><td>BoT-SORT + Re-ID</td><td>208</td><td>0.3 s</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub-intro">None of them beat ByteTrack. Re-ID made things worse: teammates wear identical jerseys, so appearance can't tell them apart. The bigger win was the detector. Re-running the same clip with v3 (which had broadcast frames in its training data) gave far fewer track breaks.</p>
+      <figure class="wide-figure">
+        <div class="plate"><video src="./media/broadcast_track.mp4" autoplay muted loop playsinline controls></video></div>
+        <figcaption><span class="fig-label">Broadcast clip, detector v3, every frame</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ======================= 5 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">5</span>
+      <h2>Identifying Players</h2>
+    </div>
+    <p class="sec-intro">A track ID only says "the same person as a moment ago." To know who that person is, we read their jersey number with PARSeq, a scene-text recognition model, and run each track through an identity state machine based on SoccerNet's game-state work. A track starts unknown, collects number reads from its sharpest crops, and only locks to a number once enough confident reads agree. A locked track that later reads a different number with confidence is split into a new identity, since that usually means the tracker swapped two players. And no two tracks on the ice at the same time can hold the same team and number.</p>
+
+    <div class="subsec">
+      <h3>5.1 &nbsp;Fine-tuning PARSeq</h3>
+      <p class="sub-intro">We value precision above everything else here: calling a player by the wrong number poisons every stat built on top of it, while leaving a player unidentified just means less data. So we report coverage at a precision target, meaning how many crops get a number when the model is only allowed to answer when it's confident. "v1" and "v3" refer to the dataset version each model was fine-tuned on.</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>OCR model</th><th>Raw accuracy</th><th>Cutoff</th><th>Precision at cutoff</th><th>Coverage at cutoff</th><th>Unreadable crops given a number</th><th>Coverage at 95% precision</th><th>GCU raw accuracy</th><th>GCU coverage at 95% precision</th></tr></thead>
+        <tbody>
+          <tr><td>EasyOCR (stock)</td><td>15.3%</td><td>1.00</td><td>100%</td><td>0.8%</td><td>0.0%</td><td>—</td><td>17.2%</td><td>—</td></tr>
+          <tr><td>PARSeq (stock)</td><td>20.3%</td><td>0.866</td><td>85.4%</td><td>10.8%</td><td>1.0%</td><td>0.5%</td><td>21.7%</td><td>0%</td></tr>
+          <tr><td>PARSeq fine-tune v1</td><td>78.9%</td><td>0.684</td><td>88.1%</td><td>78.4%</td><td>11.4%</td><td>63.3%</td><td class="win">81.8%</td><td>51.2%</td></tr>
+          <tr><td>PARSeq fine-tune v3</td><td class="win">83.1%</td><td>0.705</td><td>88.0%</td><td class="win">82.8%</td><td>13.3%</td><td class="win">71.0%</td><td>80.8%</td><td class="win">62.6%</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub-intro">Off-the-shelf OCR is close to useless on jerseys: numbers are small, stretched over shoulders, and often half hidden. Fine-tuning took raw accuracy from about 20% to over 80%.</p>
+    </div>
+
+    <div class="subsec">
+      <h3>5.2 &nbsp;The Whole Pipeline on a Real Game</h3>
+      <p class="sub-intro">We ran the full pipeline on three and a half minutes of Cal at GCU (84:00 to 87:35) and checked every locked track by hand. Each row changes one thing.</p>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>Run</th><th>Detector</th><th>OCR</th><th>Read cutoff / options</th><th>Tracks locked</th><th>Right</th><th>Wrong</th><th>Can't tell</th><th>Precision</th><th>Distinct numbers right</th></tr></thead>
+        <tbody>
+          <tr><td>2</td><td>YOLO26n (stock)</td><td>EasyOCR (stock)</td><td>default</td><td>32</td><td>27</td><td>2</td><td>0 (+3 non-players)</td><td>0.84</td><td>13</td></tr>
+          <tr><td>3</td><td>YOLO26n (stock)</td><td>PARSeq (stock)</td><td>default</td><td>27</td><td>15</td><td>6</td><td>2 (+4 non-players)</td><td>0.60</td><td>12</td></tr>
+          <tr><td>4</td><td>YOLO26 v1</td><td>PARSeq (stock)</td><td>default</td><td>31</td><td>16</td><td>13</td><td>2</td><td>0.55</td><td>12</td></tr>
+          <tr><td>5</td><td>YOLO26 v2</td><td>PARSeq (stock)</td><td>default</td><td>30</td><td>13</td><td>14</td><td>3</td><td>0.48</td><td>9</td></tr>
+          <tr><td>1</td><td>YOLO26 v2</td><td>PARSeq fine-tune v1</td><td>0.58</td><td>96</td><td>79</td><td>9</td><td>8</td><td>0.90</td><td>24</td></tr>
+          <tr><td>6</td><td>YOLO26 v2</td><td>PARSeq fine-tune v1</td><td>0.58, geometric-mean confidence</td><td>98</td><td>77</td><td>9</td><td>12</td><td>0.90</td><td>24</td></tr>
+          <tr><td>7</td><td>YOLO26 v2</td><td>PARSeq fine-tune v1</td><td>0.97, geometric mean</td><td>82</td><td>71</td><td>7</td><td>4</td><td>0.91</td><td>24</td></tr>
+          <tr><td>8</td><td>YOLO26 v2</td><td>PARSeq fine-tune v1</td><td>0.97, + split / unique numbers</td><td>91</td><td>68</td><td>3</td><td>20</td><td>0.96</td><td>25</td></tr>
+          <tr><td>9</td><td>YOLO26 v3</td><td>PARSeq fine-tune v3</td><td>0.97, + split</td><td>85</td><td>81</td><td>1</td><td>3</td><td>0.99</td><td>26</td></tr>
+          <tr><td>10</td><td>YOLO26 v3</td><td>PARSeq fine-tune v3</td><td>0.97, + split, + time-span rule</td><td>82</td><td>79</td><td>1</td><td>2</td><td>0.99</td><td>26</td></tr>
+          <tr><td>9n</td><td>YOLO26 v3n</td><td>PARSeq fine-tune v3</td><td>0.97, + split</td><td>72</td><td>69</td><td>1</td><td>2</td><td>0.99</td><td>26</td></tr>
+          <tr><td><b>10n</b></td><td>YOLO26 v3n</td><td>PARSeq fine-tune v3</td><td>0.97, + split, + time-span rule</td><td>69</td><td>67</td><td class="win">0</td><td>2</td><td class="win">1.00</td><td>25</td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub-intro">Two things stand out. First, a better detector alone made identification <i>worse</i> with stock OCR (runs 3 to 5): finding more far-away players just gave the bad reader more blurry crops to misread. Second, once the reader was fine-tuned, the rules mattered as much as the models. Splitting tracks that change number, keeping numbers unique on the ice, and a time-span rule took the pipeline from 9 wrong locks to none, at the cost of a few unlocked tracks. That's the trade we wanted.</p>
+    </div>
+  </section>
+
+  <!-- ======================= 6 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">6</span>
+      <h2>Mapping to the Rink</h2>
+    </div>
+    <p class="sec-intro">In Project 4, a homography lined up two photos because both were flat pinhole views of the same scene. The LiveBarn camera is a fisheye, and its panorama is stitched from several lenses, so straight rink lines come out curved. A single homography leaves large errors near the edges of the frame. Because each LiveBarn camera is bolted in place, we calibrate it once per rink and reuse that calibration for every game there.</p>
+
+    <div class="subsec">
+      <h3>6.1 &nbsp;The Model</h3>
+      <ol class="steps">
+        <li><b>Rink template:</b> a regulation rink in meters, centered at center ice, with 47 named landmarks (faceoff dots, line and circle intersections, crease corners) plus all the painted lines and circles.</li>
+        <li><b>Camera model:</b> radial lens correction followed by a homography, fitted to landmarks a person clicks on one frame. The fit is robust to bad clicks and flags outliers.</li>
+        <li><b>Extra warp:</b> a smooth correction on top of the lens model, because a stitched panorama isn't explained by one lens. How stiff it is gets chosen automatically by leave-one-out cross-validation, so it can't bend to fit noisy clicks.</li>
+      </ol>
+      <p class="sub-intro">A calibration page makes this a few minutes of clicking: after 7 points, the fitted rink is drawn over the video, and each point turns green, yellow or red by how well it fits, so bad clicks are obvious.</p>
+    </div>
+
+    <div class="subsec">
+      <h3>6.2 &nbsp;From Tracks to Players</h3>
+      <p class="sub-intro">Each tracked player's feet (the bottom center of their box) are mapped to rink coordinates and written out with team and number, as a CSV for analysis and as the top-down video. Tracking also gets a second chance here. When a player's ID changes, we reconnect the two tracks if the new one appears close to where the old one vanished, which is a much stronger test in rink meters than in warped pixels. Players hidden behind others stay on the map at their last known spot for a short time. Goalies are handled separately since they barely move, and the pipeline processes every third frame, which we found tracks just as well as every frame at a third of the cost.</p>
+      <figure class="wide-figure">
+        <div class="plate"><img src="./media/rink_still.jpg" alt="Camera view and rink map side by side"></div>
+        <figcaption><span class="fig-label">One frame, both views</span><span class="fig-note">The pile-up in the left corner is hard to read in the camera view and easy on the map. Gray dots are players whose number hasn't been read yet.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- ======================= 7 ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">7</span>
+      <h2>What's Next</h2>
+    </div>
+    <div class="prose"><ul>
+      <li><b>Use numbers to fix tracks after the fact.</b> Two tracks that never overlap in time and read the same team and number are probably the same player, so they could be merged offline, with untracked gaps filled in from rink position.</li>
+      <li><b>Truly held-out evaluation.</b> Label a new opponent at a new rink and keep it out of every training run, so the test numbers mean exactly what they say.</li>
+      <li><b>Ground-truth tracks.</b> Our tracking numbers measure stability, not correctness. A short clip with hand-labeled identities would let us report standard metrics like HOTA.</li>
+      <li><b>Stats.</b> With players on the rink in meters, ice time, shift lengths and team spacing are straightforward to compute.</li>
+    </ul></div>
+  </section>
+
+  <!-- ======================= refs ======================= -->
+  <section class="writeup">
+    <div class="sec-head">
+      <span class="sec-num">§</span>
+      <h2>References</h2>
+    </div>
+    <div class="prose"><ul>
+      <li>Cioppa, A., Giancola, S., Deliège, A., et al. (2022). SoccerNet-Tracking: Multiple Object Tracking Dataset and Benchmark in Soccer Videos. CVPR Workshops. <a href="https://github.com/SoccerNet/sn-tracking">github.com/SoccerNet/sn-tracking</a></li>
+      <li>Somers, V., et al. (2024). SoccerNet Game State Reconstruction: End-to-End Athlete Tracking and Identification on a Minimap. CVPR Workshops.</li>
+      <li>Zhang, Y., Sun, P., Jiang, Y., et al. (2022). ByteTrack: Multi-Object Tracking by Associating Every Detection Box. ECCV. arXiv:2110.06864.</li>
+      <li>Bautista, D., &amp; Atienza, R. (2022). Scene Text Recognition with Permuted Autoregressive Sequence Models. ECCV. arXiv:2207.06966.</li>
+      <li>Jocher, G., Qiu, J., Liu, M., Lyu, S., Akyon, F. C., &amp; Kalfaoglu, M. E. (2026). Ultralytics YOLO26: Unified Real-Time End-to-End Vision Models. arXiv:2606.03748.</li>
+    </ul></div>
+  </section>
+
+</main>
+
+<footer class="sitefoot">
+  <span>© 2026 Ellis O'Dowd</span>
+  <span>UC Berkeley CS180</span>
+</footer>
+
+</body>
+</html>
