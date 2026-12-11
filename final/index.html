@@ -97,7 +97,26 @@
 
     <div class="subsec">
       <h3>2.2 &nbsp;The Final Dataset</h3>
-      <p class="sub-intro">The final dataset covers 7 games across three kinds of footage: LiveBarn panoramas, a TV-style broadcast with a moving camera, and an iPhone recording shot in HDR. The iPhone video had to be tone-mapped to standard range first, since browsers display HDR video washed out and too bright.</p>
+      <p class="sub-intro">The final dataset covers 7 games across three very different kinds of footage. A model trained on one camera tends to fail on the others, so mixing them was the point.</p>
+      <div class="figs stack">
+        <figure><div class="plate"><img src="./media/feed_livebarn.jpg" alt="LiveBarn fisheye panorama frame with labeled boxes"></div><figcaption><span class="fig-label">LiveBarn panorama</span><span class="fig-note">A fixed 4K fisheye above center ice that sees the whole rink. Far-side players are tiny and the edges bend.</span></figcaption></figure>
+        <figure><div class="plate"><img src="./media/feed_broadcast.jpg" alt="Broadcast frame with a score overlay and labeled boxes"></div><figcaption><span class="fig-label">Broadcast (BlackDog)</span><span class="fig-note">720p from a camera operator who pans and zooms to follow the puck. Players are large, but only part of the ice is visible.</span></figcaption></figure>
+        <figure><div class="plate"><img src="./media/feed_iphone.jpg" alt="iPhone frame shot through the netting with labeled boxes"></div><figcaption><span class="fig-label">iPhone from the stands</span><span class="fig-note">Shot in HDR through the safety netting, then tone-mapped to standard range (browsers show HDR washed out) and cropped to the ice.</span></figcaption></figure>
+      </div>
+      <div class="tablewrap"><table class="numbers">
+        <thead><tr><th>Game</th><th>Footage</th><th>Frames</th><th>Boxes</th></tr></thead>
+        <tbody>
+          <tr><td>vs. UCLA (11/14)</td><td>LiveBarn</td><td>138</td><td>2,177</td></tr>
+          <tr><td>vs. UCSD (11/7)</td><td>LiveBarn</td><td>164</td><td>2,651</td></tr>
+          <tr><td>at GCU (10/31)</td><td>LiveBarn</td><td>137</td><td>2,049</td></tr>
+          <tr><td>vs. Texas (9/25)</td><td>Broadcast</td><td>120</td><td>1,066</td></tr>
+          <tr><td>vs. SJSU (10/23)</td><td>Broadcast</td><td>175</td><td>1,249</td></tr>
+          <tr><td>vs. SJSU (10/24)</td><td>Broadcast</td><td>166</td><td>1,249</td></tr>
+          <tr><td>vs. WSU (12/5, periods 1 and 3)</td><td>iPhone</td><td>117</td><td>1,293</td></tr>
+          <tr><td><b>Total</b></td><td></td><td><b>1,017</b></td><td><b>11,734</b></td></tr>
+        </tbody>
+      </table></div>
+      <p class="sub-intro">LiveBarn frames carry the most boxes (about 15 per frame) because the whole rink is in view; broadcast frames average under 10. Split by class and into training and validation sets:</p>
       <div class="tablewrap"><table class="numbers">
         <thead><tr><th></th><th>Frames</th><th>Boxes</th><th>Player</th><th>Goalie</th><th>Referee</th></tr></thead>
         <tbody>
@@ -158,7 +177,7 @@
       <div class="tablewrap"><table class="numbers">
         <thead><tr><th>Test game (footage)</th><th>v2 mAP50</th><th>v3 mAP50</th><th>v2 mAP50-95</th><th>v3 mAP50-95</th></tr></thead>
         <tbody>
-          <tr><td>SJSU (LiveBarn)</td><td>0.698</td><td class="win">0.917</td><td>0.628</td><td class="win">0.752</td></tr>
+          <tr><td>SJSU (broadcast)</td><td>0.698</td><td class="win">0.917</td><td>0.628</td><td class="win">0.752</td></tr>
           <tr><td>WSU (iPhone, HDR)</td><td>0.575</td><td class="win">0.930</td><td>0.528</td><td class="win">0.714</td></tr>
           <tr><td>GCU (LiveBarn)</td><td>0.834</td><td class="win">0.883</td><td class="win">0.773</td><td>0.703</td></tr>
         </tbody>
@@ -280,6 +299,14 @@
         <li><b>Extra warp:</b> a smooth correction on top of the lens model, because a stitched panorama isn't explained by one lens. How stiff it is gets chosen automatically by leave-one-out cross-validation, so it can't bend to fit noisy clicks.</li>
       </ol>
       <p class="sub-intro">A calibration page makes this a few minutes of clicking: after 7 points, the fitted rink is drawn over the video, and each point turns green, yellow or red by how well it fits, so bad clicks are obvious.</p>
+      <figure class="wide-figure">
+        <div class="plate"><img src="./media/calib_ui.jpg" alt="The rink calibration page: camera frame with clicked landmarks, the rink diagram, and the landmark list"></div>
+        <figcaption><span class="fig-label">The calibration page</span><span class="fig-note">Pick a landmark on the rink diagram (right), then click where it is in the camera frame (left). The list below tracks each landmark's status and, once fitted, its error in pixels, in meters and under leave-one-out. Points marked "auto, check it" were placed by the tool and wait for a person to confirm them.</span></figcaption>
+      </figure>
+      <figure class="wide-figure">
+        <div class="plate"><img src="./media/calib_fit.jpg" alt="The fitted rink drawn over the camera frame next to the rink template"></div>
+        <figcaption><span class="fig-label">The fitted rink</span><span class="fig-note">The template's lines (boards, blue lines, center line, center circle) drawn back into the camera view through the fitted model. They follow the fisheye's curve all the way to the edges, where a plain homography would draw straight lines. Each landmark is colored by how well it fits.</span></figcaption>
+      </figure>
     </div>
 
     <div class="subsec">
