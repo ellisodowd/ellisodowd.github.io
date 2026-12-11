@@ -86,6 +86,10 @@
       </ol>
       <p class="sub-intro">Every model we trained made the next round of labeling faster, because its pre-labels needed fewer fixes. The tool also runs entirely in the browser (the detector runs client-side with ONNX Runtime Web), so outside volunteers could label without installing anything. They labeled about 40% of the final dataset. For jersey numbers, a number labeled on one frame is carried along that player's track for ±2 seconds, saving a crop every 0.5 seconds, which multiplies the OCR training data from every labeled box.</p>
       <figure class="wide-figure">
+        <div class="plate"><img src="./media/labeler_ui.jpg" alt="The labeling tool: a rink frame with pre-labeled boxes and the class, team and number panel"></div>
+        <figcaption><span class="fig-label">The labeling tool</span><span class="fig-note">Boxes are tagged by class (P, G, R), team color and number. Dashed boxes are pre-labels nobody has checked yet. The panel on the right sets class, team, number and visibility, and lists which boxes in the frame are still incomplete.</span></figcaption>
+      </figure>
+      <figure class="wide-figure">
         <div class="plate"><img src="./media/labeled_frame.jpg" alt="A labeled training frame from the GCU game"></div>
         <figcaption><span class="fig-label">A finished training frame</span><span class="fig-note">Blue: players, black: referees, green: goalies. Numbers are only filled in where they're actually readable; most players are marked "unknown" in any single frame.</span></figcaption>
       </figure>
